@@ -1,9 +1,11 @@
-// When WEBHOOK_SECRET is configured, callers must send it in the
-// x-webhook-secret header. Left open when unset so existing deployments keep working.
+// Fails closed: without WEBHOOK_SECRET configured these endpoints are disabled.
 export function requireWebhookSecret() {
   return function requireWebhookSecretMiddleware(req, res, next) {
     const secret = process.env.WEBHOOK_SECRET;
-    if (secret && req.headers['x-webhook-secret'] !== secret) {
+    if (!secret) {
+      return res.status(503).json({ error: 'Webhook secret is not configured on the auth server' });
+    }
+    if (req.headers['x-webhook-secret'] !== secret) {
       return res.status(401).json({ error: 'Invalid webhook secret' });
     }
     return next();

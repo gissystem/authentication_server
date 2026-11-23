@@ -4,7 +4,7 @@ import {
   receiveCredentialWebhook,
   receiveCredentialBulkWebhook,
 } from '../controllers/webhookController.js';
-import { importCredentials, rollbackImport } from '../controllers/importController.js';
+import { importCredentials, rollbackImport, takenUserIds } from '../controllers/importController.js';
 
 const router = Router();
 
@@ -14,6 +14,7 @@ router.post('/bulk', receiveCredentialBulkWebhook);
 // Insert-only, transactional bulk import + its rollback.
 router.post('/import', requireWebhookSecret(), importCredentials);
 router.post('/import/rollback', requireWebhookSecret(), rollbackImport);
+router.post('/import/taken', requireWebhookSecret(), takenUserIds);
 
 router.post('/', extractCredentialsFromBody(), receiveCredentialWebhook);
 
