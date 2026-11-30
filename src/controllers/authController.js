@@ -10,7 +10,8 @@ function signToken(user) {
   return jwt.sign(
     {
       role: user.title,
-      userId: user.userId,
+      // Never send an ID containing whitespace back to clients.
+      userId: user.userId != null ? String(user.userId).replace(/\s+/g, '') : user.userId,
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
@@ -29,7 +30,10 @@ export async function loginWithCredential(req, res) {
   console.log(req.body);
   const { employeeID, parentID, childID, email, password, applicationID } = req.body;
 
-  const userId = employeeID || parentID || childID;
+  const rawUserId = employeeID || parentID || childID;
+  // Remove every whitespace character from the ID (leading, trailing and in between),
+  // e.g. " AB 12 34 " -> "AB1234".
+  const userId = rawUserId != null ? String(rawUserId).replace(/\s+/g, '') : '';
 
   if (!password || (!userId && !email)) {
     return res.status(400).json({ error: 'Identification (email or ID) and password are required' });
@@ -43,10 +47,12 @@ export async function loginWithCredential(req, res) {
   if (email) {
     user = await Credential.findOne({ email: email.toLowerCase().trim() });
   } else {
-    // Query the driver directly so the schema's `trim` setter on userId is NOT
-    // applied to the filter: the ID must match exactly as typed (no trimming).
-    const raw = await Credential.collection.findOne({ userId: String(userId) });
-    user = raw ? Credential.hydrate(raw) : null;
+    user = await Credential.findOne({ userId });
+    // Fallback for credentials that were stored with spaces inside the ID.
+    const trimmedUserId = String(rawUserId).trim();
+    if (!user && trimmedUserId !== userId) {
+      user = await Credential.findOne({ userId: trimmedUserId });
+    }
   }
 
   if (!user) {
