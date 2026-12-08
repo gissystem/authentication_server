@@ -11,7 +11,7 @@ import { APP_IDS } from '../config/constants.js';
 //   - all credentials are inserted in ONE transaction, tagged with batchId,
 //     so the School Backend can roll the whole batch back if its own write fails.
 //
-// Body: { batchId, credentials: [{ userId, password, url, firstName, lastName, title, email, schoolBranchId }], dryRun? }
+// Body: { batchId, credentials: [{ userId, password, url, firstName, lastName, title, email, schoolBranchId, schoolId }], dryRun? }
 
 const ALLOWED_KINDS = new Set(['Parent', 'Employee']);
 
@@ -31,6 +31,7 @@ function normalizeCredential(raw) {
     title: (item.title || '').toString().trim(),
     email: (item.email || '').toString().trim().toLowerCase(),
     schoolBranchId: branchIds.map((id) => String(id).trim()).filter(Boolean),
+    schoolId: item.schoolId != null ? String(item.schoolId).trim() : '',
     kind: item.kind === 'Parent' ? 'Parent' : item.kind === 'Employee' ? 'Employee' : '',
   };
 }
@@ -121,6 +122,7 @@ function toDoc(c, batchId, now) {
     title: c.title,
     email: c.email,
     schoolBranchId: c.schoolBranchId,
+    ...(c.schoolId ? { schoolId: c.schoolId } : {}),
     appId: c.kind === 'Parent' ? [APP_IDS.ScholarApp] : [APP_IDS.InstituteApp, APP_IDS.MentorApp],
     deviceId: '',
     importBatchId: batchId,
@@ -184,6 +186,30 @@ export async function importCredentials(req, res) {
   } catch (error) {
     console.error('Error in credential import:', error);
     return res.status(500).json({ ok: false, error: 'IMPORT_FAILED', message: error.message });
+  }
+}
+
+// Existing userIds equal to one of `bases` or to a base followed by digits, so
+// the School Backend can pick IDs that are free in every school.
+// Body: { bases: ["ali.raza", ...] } -> { ok, taken: ["ali.raza01", ...] }
+export async function takenUserIds(req, res) {
+  const bases = Array.isArray((req.body || {}).bases) ? req.body.bases : [];
+  const wanted = new Set(bases.map((b) => String(b || '').trim().toLowerCase()).filter(Boolean));
+  if (wanted.size === 0) return res.status(200).json({ ok: true, taken: [] });
+  // "ali.raza01" is tried as "ali.raza01", "ali.raza0" and "ali.raza".
+  const matches = (id) => {
+    let base = id;
+    while (!wanted.has(base) && /\d$/.test(base)) base = base.slice(0, -1);
+    return wanted.has(base);
+  };
+  try {
+    // One read, however many names a school uploads.
+    const docs = await Credential.find({}, { userId: 1, _id: 0 }).lean();
+    const taken = new Set(docs.map((d) => String(d.userId).toLowerCase()).filter(matches));
+    return res.status(200).json({ ok: true, taken: [...taken] });
+  } catch (error) {
+    console.error('Error listing taken userIds:', error);
+    return res.status(500).json({ ok: false, error: 'TAKEN_FAILED', message: error.message });
   }
 }
 

@@ -34,7 +34,12 @@ export async function receiveCredentialWebhook(req, res) {
       'email',
     ];
 
+    // A Director added in the SuperAdmin portal may have no last name or email,
+    // and must still be editable in the web app.
+    const optionalOnEdit = req.credentials?.editMode ? ['lastName', 'email'] : [];
+
     const missingFields = requiredFields.filter((field) => {
+      if (optionalOnEdit.includes(field)) return false;
       const value = req.credentials?.[field];
       return !value || (typeof value === 'string' && !value.trim());
     });

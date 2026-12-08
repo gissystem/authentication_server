@@ -1,9 +1,28 @@
+import jwt from 'jsonwebtoken';
+
+// School Backends sign a short token for these calls with the JWT_SECRET both
+// servers already share, so no extra setting is needed. The audience keeps user
+// tokens, signed with the same secret, out.
+function isFromBackend(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
+  try {
+    return Boolean(jwt.verify(token, process.env.JWT_SECRET, { audience: 'auth-server' }));
+  } catch {
+    return false;
+  }
+}
+
+export function requireBackend(req, res, next) {
+  if (isFromBackend(req)) return next();
+  return res.status(401).json({ error: "The Backend's JWT_SECRET_KEY does not match this server's JWT_SECRET" });
+}
+
 // When WEBHOOK_SECRET is configured, callers must send it in the
 // x-webhook-secret header. Left open when unset so existing deployments keep working.
 export function requireWebhookSecret() {
   return function requireWebhookSecretMiddleware(req, res, next) {
     const secret = process.env.WEBHOOK_SECRET;
-    if (secret && req.headers['x-webhook-secret'] !== secret) {
+    if (secret && req.headers['x-webhook-secret'] !== secret && !isFromBackend(req)) {
       return res.status(401).json({ error: 'Invalid webhook secret' });
     }
     return next();
