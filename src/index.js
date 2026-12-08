@@ -10,6 +10,8 @@ import authRoutes from './routes/authRoutes.js';
 const app = express();
 
 app.use(cors());
+// Bulk uploads send every login of a school in one request (the default limit is 100 KB).
+app.use('/auth/webhook', express.json({ limit: '10mb' }));
 app.use(express.json());
 app.use(cookieParser());
 

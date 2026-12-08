@@ -189,23 +189,23 @@ export async function importCredentials(req, res) {
   }
 }
 
-const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 // Existing userIds equal to one of `bases` or to a base followed by digits, so
 // the School Backend can pick IDs that are free in every school.
 // Body: { bases: ["ali.raza", ...] } -> { ok, taken: ["ali.raza01", ...] }
 export async function takenUserIds(req, res) {
   const bases = Array.isArray((req.body || {}).bases) ? req.body.bases : [];
-  const clean = [...new Set(bases.map((b) => String(b || '').trim()).filter(Boolean))].slice(0, 5000);
-  if (clean.length === 0) return res.status(200).json({ ok: true, taken: [] });
+  const wanted = new Set(bases.map((b) => String(b || '').trim().toLowerCase()).filter(Boolean));
+  if (wanted.size === 0) return res.status(200).json({ ok: true, taken: [] });
+  // "ali.raza01" is tried as "ali.raza01", "ali.raza0" and "ali.raza".
+  const matches = (id) => {
+    let base = id;
+    while (!wanted.has(base) && /\d$/.test(base)) base = base.slice(0, -1);
+    return wanted.has(base);
+  };
   try {
-    const taken = new Set();
-    for (let i = 0; i < clean.length; i += 200) {
-      const part = clean.slice(i, i + 200);
-      const pattern = new RegExp(`^(?:${part.map(escapeRegex).join('|')})\\d*$`, 'i');
-      const docs = await Credential.find({ userId: pattern }, { userId: 1 }).lean();
-      docs.forEach((d) => taken.add(String(d.userId).toLowerCase()));
-    }
+    // One read, however many names a school uploads.
+    const docs = await Credential.find({}, { userId: 1, _id: 0 }).lean();
+    const taken = new Set(docs.map((d) => String(d.userId).toLowerCase()).filter(matches));
     return res.status(200).json({ ok: true, taken: [...taken] });
   } catch (error) {
     console.error('Error listing taken userIds:', error);
